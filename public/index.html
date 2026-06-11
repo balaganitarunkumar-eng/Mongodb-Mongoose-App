@@ -294,19 +294,28 @@ let deletingId = null;
 /* ===== INIT ===== */
 loadAll();
 
+async function fetchJson(url, errorMessage = 'Request failed') {
+  const res = await fetch(url);
+  const data = await res.json().catch(() => null);
+  if (!res.ok) {
+    throw new Error(data?.message || errorMessage);
+  }
+  return data;
+}
+
 async function loadAll() {
   setLoading(true);
   try {
     const [emps, depts] = await Promise.all([
-      fetch(API).then(r => r.json()),
-      fetch(`${API}/department-count`).then(r => r.json())
+      fetchJson(API, 'Failed to load employee list'),
+      fetchJson(`${API}/department-count`, 'Failed to load department stats')
     ]);
     allEmployees = Array.isArray(emps) ? emps : [];
     renderTable(allEmployees);
     renderStats(allEmployees, depts);
     renderDeptPills(depts);
   } catch(e) {
-    toast('Failed to connect to server', 'error');
+    toast(e.message || 'Failed to connect to server', 'error');
     setLoading(false);
   }
 }
@@ -390,24 +399,40 @@ async function submitForm(e) {
   e.preventDefault();
   const btn = document.getElementById('submitBtn');
   btn.disabled = true;
+
   const body = {
     name: document.getElementById('nameInput').value.trim(),
     department: document.getElementById('deptInput').value,
     salary: Number(document.getElementById('salaryInput').value)
   };
-  try {
-    if (editingId) {
-      await fetch(`${API}/${editingId}`, {method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
-      toast('Employee updated successfully', 'success');
-    } else {
-      await fetch(API, {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
-      toast('Employee added successfully', 'success');
-    }
-    closeModal();
-    loadAll();
-  } catch(err) {
-    toast('Something went wrong', 'error');
+
+  if (!body.name || !body.department || !Number.isFinite(body.salary) || body.salary < 0) {
+    toast('Please enter valid employee details', 'error');
+    btn.disabled = false;
+    return;
   }
+
+  try {
+    const url = editingId ? `${API}/${editingId}` : API;
+    const method = editingId ? 'PUT' : 'POST';
+    const res = await fetch(url, {
+      method,
+      headers: {'Content-Type':'application/json'},
+      body: JSON.stringify(body)
+    });
+
+    const data = await res.json().catch(() => null);
+    if (!res.ok) {
+      throw new Error(data?.message || 'Unable to save employee');
+    }
+
+    toast(editingId ? 'Employee updated successfully' : 'Employee added successfully', 'success');
+    closeModal();
+    await loadAll();
+  } catch(err) {
+    toast(err.message || 'Something went wrong', 'error');
+  }
+
   btn.disabled = false;
 }
 
